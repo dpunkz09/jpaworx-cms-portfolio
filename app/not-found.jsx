@@ -1,0 +1,1 @@
+export default function NotFound(){return <main className="not-found"><span className="eyebrow">404 / NOT FOUND</span><h1>This page is unavailable.</h1><p>The page or listing may have moved or been unpublished.</p><a className="btn btn-primary" href="/">Return to homepage</a></main>}
