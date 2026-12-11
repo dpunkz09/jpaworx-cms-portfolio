@@ -1,6 +1,12 @@
-# JPAWORX CMS v2.1.3
+# JPAWORX CMS v2.1.4
 
 An editable Next.js App Router portfolio and mini content management system. Keep the dark industrial catalog or customize the theme, logo, favicon, menus, pages and homepage. Six fictional catalog entries are provided only on a fresh database; replace or delete them. Existing v1.0 catalog data is imported instead of seeding examples.
+
+## v2.1.4 — Custom port and PM2 deployment
+
+The startup launcher now reads `PORT` and `BIND_HOST` before starting Next.js. This works with `npm run dev`, `npm start`, the Windows startup script and `ecosystem.config.cjs`. The default port is 3000; the default bind address is now `127.0.0.1` (local access only). Use `BIND_HOST=0.0.0.0` if direct access over your network is intentional. The PM2 configuration starts one production process, disables file watching and automatically restarts after unexpected exits. No database or dependency changes are needed.
+
+**Upgrade from v2.1.3:** Stop the server, back up `data/` and `.env.local`, and extract the patch over the project. Keep your current credentials and data. Add or update `PORT` and `BIND_HOST` in your existing `.env.local`; update `APP_ORIGIN` to match the browser-facing address. The setup script does not overwrite existing environment files. See the deployment section below.
 
 ## v2.1.3 — Other listing type
 
@@ -52,7 +58,7 @@ Windows users can double-click `START_WINDOWS.bat` instead. Setup creates `.env.
 | `/pages/your-slug` | Published custom page |
 | `/work/your-slug` | Published listing detail |
 
-Use the exact `APP_ORIGIN` configured in `.env.local` (default `http://localhost:3000`). If you switch to 127.0.0.1 or a different port/domain, edit `APP_ORIGIN` and restart. Keep the generated setup key and session secret private; don't commit `.env.local`.
+Use the exact `APP_ORIGIN` configured in `.env.local` (default `http://localhost:3000`). For a custom port, set `PORT=4000` and `APP_ORIGIN=http://localhost:4000` (or your actual browser-facing origin), then restart. The default bind address is `127.0.0.1`; set `BIND_HOST=0.0.0.0` for intentional direct network access. In a reverse-proxy deployment, `APP_ORIGIN` is the public HTTPS domain, not the private listening address. Keep the generated setup key and session secret private; don't commit `.env.local`.
 
 ### Register the first administrator
 
@@ -116,6 +122,74 @@ To back up, stop the server cleanly, then copy the **entire** `DATA_DIR` (includ
 
 ## 5. Deployment
 
+### Custom port configuration
+
+Edit `.env.local` in the project root. Keep your existing `ADMIN_SETUP_TOKEN` (or legacy `ADMIN_PASSWORD`), `SESSION_SECRET`, and any `DATA_DIR` settings. For example, for local use:
+
+```dotenv
+PORT=4000
+BIND_HOST=127.0.0.1
+APP_ORIGIN=http://localhost:4000
+COOKIE_SECURE=false
+```
+
+The launcher reads the literal startup options in the same priority order as Next.js: shell/process environment first, followed by `.env.production.local` (or `.env.development.local`), `.env.local`, `.env.production` (or `.env.development`), then `.env`. Port values must be integers from 1 to 65535. Use literal values, not variable interpolation, for `PORT` and `BIND_HOST`. Shell-level overrides can take precedence over the file. Next.js loads other application variables normally. The launcher uses the local Next.js binary and forwards shutdown signals; it does not change the database or regenerate credentials. Start the app using `npm run dev` or `npm start`, not directly with `npx next dev` or `npx next start`, if you want this custom env-file port handling.
+
+### Ubuntu with PM2
+
+Use Node.js 22.13+ (Node 24 LTS recommended), npm and a current PM2 release, installed for your deployment user. Run these commands in the project folder:
+
+```bash
+npm install
+npm run setup
+```
+
+Edit `.env.local` before building. For a production HTTPS reverse proxy on the same host, use the following settings (replace the example domain and port with yours):
+
+```dotenv
+PORT=4000
+BIND_HOST=127.0.0.1
+APP_ORIGIN=https://your-domain.com
+COOKIE_SECURE=true
+```
+
+Install PM2 globally if it is not already installed (using your Node installation's supported method), then build and launch:
+
+```bash
+npm install -g pm2
+npm run build
+pm2 start ecosystem.config.cjs
+pm2 status
+pm2 logs jpaworx-cms
+```
+
+Press Ctrl+C to leave the live log view without stopping the app. Verify the local upstream with `curl -I http://127.0.0.1:4000/`. Configure your reverse proxy to forward the public domain to `http://127.0.0.1:4000`, preserving the public host and forwarded protocol, and terminate HTTPS at the proxy. Configure your public DNS separately. The app's exact public origin matters for the admin's same-origin checks. If deliberately using a public server IP and plain HTTP temporarily, use `BIND_HOST=0.0.0.0`, the exact `http://<server-ip>:4000` as `APP_ORIGIN`, and `COOKIE_SECURE=false`; restrict access and migrate to HTTPS before entering real administrator credentials over a public network.
+
+The included CommonJS ecosystem file uses the project directory as `cwd`, the current Node interpreter, a single fork-mode instance, automatic restarts, a three-second restart delay, a ten-second shutdown window and timestamped logs. `watch` is disabled so database/media writes do not restart the application. PM2 uses its normal per-user log locations. Do not run multiple instances against this local CMS or store setup keys in the ecosystem file.
+
+To start PM2 at boot, run as the same non-root deployment user:
+
+```bash
+pm2 startup
+```
+
+Execute the exact privileged command printed by PM2, then run:
+
+```bash
+pm2 save
+```
+
+To change the port later, edit `.env.local`, adjust the public origin and reverse-proxy upstream if appropriate, then `pm2 restart jpaworx-cms`. The launcher reads the file on every startup, so no rebuild is required solely for a port change. Avoid conflicting exported `PORT`/`BIND_HOST` values; if changing shell-level overrides, use `pm2 restart jpaworx-cms --update-env`. For source updates, stop the app, build again, and restart:
+
+```bash
+pm2 stop jpaworx-cms
+npm run build
+pm2 restart jpaworx-cms
+pm2 save
+```
+
+### Production without PM2
+
 ```bash
 npm run build
 npm start
@@ -132,7 +206,7 @@ npm test
 npm run build
 ```
 
-All 32 automated tests passed in the authoring environment, including the three serialization regression tests and four branding regression tests. They cover existing CMS functions plus v2.0 migration, setup-key registration, duplicate-account rejection, password hashing, legacy setup, login/session expiry and revocation, post CRUD and draft visibility, publication timestamps, recent posts ordering, post settings, admin link visibility and form snapshot tracking. All 55 JavaScript/JSX source and test modules passed a TypeScript parser syntax check. The npm registry could not be resolved here, so full dependency installation, Next.js production build, and browser integration testing of this release remain unverified.
+All 43 automated tests passed in the authoring environment, including seven deployment regression tests, four Other listing type tests, three serialization regression tests and four branding regression tests. The deployment tests exercise environment-file precedence, invalid input, PM2 configuration, setup preservation, and actual wrapper subprocess arguments using a mock Next.js CLI. They do not constitute a live PM2 or Next.js production deployment test. They cover existing CMS functions plus v2.0 migration, setup-key registration, duplicate-account rejection, password hashing, legacy setup, login/session expiry and revocation, post CRUD and draft visibility, publication timestamps, recent posts ordering, post settings, admin link visibility and form snapshot tracking. The new CommonJS launcher/configuration and modified setup script passed Node syntax validation. The npm registry could not be resolved here, so full dependency installation, Next.js production build, and browser integration testing of this release remain unverified.
 
 After installing, perform this browser smoke test:
 
